@@ -1,10 +1,10 @@
 {
   "name": "listo",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A beautiful, open-source, offline-first to-do list for desktop and mobile. Share lists without any server.",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && tsc --noEmit -p tsconfig.sw.json && vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "generate-icons": "pwa-assets-generator"
@@ -25,7 +25,10 @@
     "typescript": "^7.1.2",
     "vite": "^8.4.4",
     "vite-plugin-pwa": "^2.0.0",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "workbox-core": "^7.4.1",
+    "workbox-precaching": "^7.4.1",
+    "workbox-routing": "^7.4.1"
   },
   "private": true,
   "type": "module"

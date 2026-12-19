@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { detectLang } from './i18n'
 import type { AppState, Task, TodoList } from './types'
+import { nextDue } from './recurrence'
 import { addDays, today, uid } from './util'
 
 const KEY = 'listo:v1'
@@ -45,13 +46,20 @@ function seed(): AppState {
           { id: uid(), title: pl ? 'Ustaw termin' : 'Set a due date', done: false },
         ],
       }),
-      newTask(pl ? 'Wpisz: „Kup mleko jutro !3 #dom” w polu dodawania' : 'Type "Buy milk tomorrow !3 #home" in the add box', {
-        tags: ['tip'],
-        due: addDays(d, 1),
-      }),
+      newTask(
+        pl
+          ? 'Wpisz w polu dodawania: „Siłownia jutro 7:30 co tydzień !2 #zdrowie”'
+          : 'Type in the add box: "Gym tomorrow 7:30 every week !2 #health"',
+        { tags: ['tip'], due: addDays(d, 1), time: '10:00', repeat: 'weekly' },
+      ),
+      newTask(pl ? 'Włącz przypomnienia w Ustawieniach 🔔' : 'Turn on reminders in Settings 🔔', { tags: ['tip'] }),
       newTask(pl ? 'Udostępnij listę znajomemu — bez serwera, przez link 🔗' : 'Share a list with a friend — via link, no server 🔗', {
         tags: ['tip'],
       }),
+      newTask(pl ? 'Na telefonie: przesuń w prawo = zrobione, w lewo = usuń 👆' : 'On your phone: swipe right to complete, left to delete 👆', {
+        tags: ['tip'],
+      }),
+      newTask(pl ? 'Naciśnij Ctrl+K, żeby szybko wszystko znaleźć ⚡' : 'Press Ctrl+K to find anything fast ⚡', { tags: ['tip'] }),
       newTask(pl ? 'Zainstaluj aplikację na telefonie i komputerze' : 'Install the app on your phone and computer', {
         priority: 1,
       }),
@@ -62,7 +70,7 @@ function seed(): AppState {
   return {
     version: 1,
     lists: [welcome, personal, work],
-    settings: { theme: 'system', accent: ACCENTS[0], lang, sort: 'manual', showCompleted: true },
+    settings: { theme: 'system', accent: ACCENTS[0], lang, sort: 'manual', showCompleted: true, notifications: false },
   }
 }
 
@@ -153,6 +161,37 @@ export const removeTask = (s: AppState, taskId: string): AppState => ({
 
 export const toggleTask = (t: Task): Task =>
   t.done ? { ...t, done: false, completedAt: undefined } : { ...t, done: true, completedAt: Date.now() }
+
+/**
+ * Toggles a task. Completing a repeating task also inserts its next occurrence
+ * right after it (fresh id, next due date, subtasks reset).
+ */
+export const toggleInState = (s: AppState, taskId: string): AppState => ({
+  ...s,
+  lists: s.lists.map((l) => {
+    const i = l.tasks.findIndex((t) => t.id === taskId)
+    if (i < 0) return l
+    const t = l.tasks[i]
+    const tasks = [...l.tasks]
+    tasks[i] = toggleTask(t)
+    if (!t.done && t.repeat) {
+      const already = l.tasks.some((x) => x.id !== t.id && !x.done && x.title === t.title && x.repeat === t.repeat && x.due && t.due && x.due > t.due)
+      if (!already) {
+        const next: Task = {
+          ...t,
+          id: uid(),
+          done: false,
+          completedAt: undefined,
+          createdAt: Date.now(),
+          due: nextDue(t.due ?? today(), t.repeat),
+          subtasks: t.subtasks.map((x) => ({ ...x, id: uid(), done: false })),
+        }
+        tasks.splice(i + 1, 0, next)
+      }
+    }
+    return { ...l, tasks }
+  }),
+})
 
 export const moveTask = (s: AppState, listId: string, taskId: string, toIndex: number): AppState =>
   mapList(s, listId, (l) => {

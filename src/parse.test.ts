@@ -40,3 +40,28 @@ describe('parseQuickAdd', () => {
     expect(r.title).toBe('Plan tomorrow')
   })
 })
+
+describe('parseQuickAdd: time & repeat', () => {
+  it('parses 24h times and defaults the date', () => {
+    expect(parseQuickAdd('Call Anna 15:30', NOW)).toMatchObject({ title: 'Call Anna', time: '15:30', due: '2026-12-17' })
+    expect(parseQuickAdd('Wake up at 7:00', NOW)).toMatchObject({ title: 'Wake up', time: '07:00', due: '2026-12-18' })
+    expect(parseQuickAdd('Spotkanie jutro o 9:15', NOW)).toMatchObject({ title: 'Spotkanie', time: '09:15', due: '2026-12-18' })
+  })
+
+  it('parses 12h times', () => {
+    expect(parseQuickAdd('Lunch at 1pm', NOW)).toMatchObject({ title: 'Lunch', time: '13:00' })
+    expect(parseQuickAdd('Movie 9:30pm fri', NOW)).toMatchObject({ title: 'Movie', time: '21:30', due: '2026-12-18' })
+    expect(parseQuickAdd('Brunch 12am', NOW).time).toBe('00:00')
+  })
+
+  it('does not treat plain numbers as times', () => {
+    expect(parseQuickAdd('Buy 3 apples', NOW)).toEqual({ title: 'Buy 3 apples', priority: 0, tags: [] })
+  })
+
+  it('parses repeat phrases in English and Polish', () => {
+    expect(parseQuickAdd('Stretch every day', NOW)).toMatchObject({ title: 'Stretch', repeat: 'daily', due: '2026-12-17' })
+    expect(parseQuickAdd('Wynieś śmieci co tydzień pt', NOW)).toMatchObject({ title: 'Wynieś śmieci', repeat: 'weekly', due: '2026-12-18' })
+    expect(parseQuickAdd('Standup weekdays 9:30', NOW)).toMatchObject({ title: 'Standup', repeat: 'weekdays', time: '09:30' })
+    expect(parseQuickAdd('Pay rent monthly @1.01', NOW)).toMatchObject({ title: 'Pay rent', repeat: 'monthly', due: '2027-01-01' })
+  })
+})

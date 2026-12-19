@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../ctx'
-import type { Priority, Task, TodoList } from '../types'
+import { REMIND_OPTIONS } from '../reminders'
+import type { Priority, Repeat, Task, TodoList } from '../types'
 import { addDays, cx, today, uid } from '../util'
-import { IconTrash, IconX } from './Icons'
+import { IconBell, IconClock, IconCopy, IconRepeat, IconTrash, IconX } from './Icons'
 
 interface Props {
   task: Task
@@ -11,10 +12,13 @@ interface Props {
   onChange: (fn: (t: Task) => Task) => void
   onMove: (toListId: string) => void
   onDelete: () => void
+  onDuplicate: () => void
   onClose: () => void
+  notificationsOn: boolean
+  onEnableNotifications: () => void
 }
 
-export function TaskDetail({ task, lists, listId, onChange, onMove, onDelete, onClose }: Props) {
+export function TaskDetail({ task, lists, listId, onChange, onMove, onDelete, onDuplicate, onClose, notificationsOn, onEnableNotifications }: Props) {
   const { t } = useI18n()
   const [tagDraft, setTagDraft] = useState('')
   const [subDraft, setSubDraft] = useState('')
@@ -95,10 +99,60 @@ export function TaskDetail({ task, lists, listId, onChange, onMove, onDelete, on
               onChange={(e) => onChange((x) => ({ ...x, due: e.target.value || undefined }))}
             />
             {task.due && (
-              <button className="pill" onClick={() => onChange((x) => ({ ...x, due: undefined }))}>{t.noDate}</button>
+              <button className="pill" onClick={() => onChange((x) => ({ ...x, due: undefined, time: undefined, remind: undefined, repeat: undefined }))}>{t.noDate}</button>
             )}
           </div>
         </section>
+
+        <section className="field field-grid">
+          <label className="mini-field">
+            <span className="field-label"><IconClock width={12} height={12} /> {t.time}</span>
+            <input
+              type="time"
+              className="pill pill-date"
+              value={task.time ?? ''}
+              onChange={(e) => onChange((x) => ({ ...x, time: e.target.value || undefined, due: x.due ?? today() }))}
+            />
+          </label>
+          <label className="mini-field">
+            <span className="field-label"><IconBell width={12} height={12} /> {t.reminder}</span>
+            <select
+              className="pill pill-select"
+              value={task.remind ?? ''}
+              onChange={(e) => {
+                const v = e.target.value
+                onChange((x) => ({ ...x, remind: v === '' ? undefined : Number(v), due: v === '' ? x.due : x.due ?? today() }))
+                if (v !== '' && !notificationsOn) onEnableNotifications()
+              }}
+            >
+              <option value="">{t.noReminder}</option>
+              {REMIND_OPTIONS.map((m) => (
+                <option key={m} value={m}>{m === 0 ? t.remindAt : t.remindBefore(m)}</option>
+              ))}
+            </select>
+          </label>
+          <label className="mini-field">
+            <span className="field-label"><IconRepeat width={12} height={12} /> {t.repeat}</span>
+            <select
+              className="pill pill-select"
+              value={task.repeat ?? ''}
+              onChange={(e) => {
+                const v = (e.target.value || undefined) as Repeat | undefined
+                onChange((x) => ({ ...x, repeat: v, due: v ? x.due ?? today() : x.due }))
+              }}
+            >
+              <option value="">{t.repeatNone}</option>
+              {(['daily', 'weekdays', 'weekly', 'monthly', 'yearly'] as Repeat[]).map((r) => (
+                <option key={r} value={r}>{t[r]}</option>
+              ))}
+            </select>
+          </label>
+        </section>
+        {task.remind !== undefined && !notificationsOn && (
+          <button className="hint-btn" onClick={onEnableNotifications}>
+            <IconBell width={14} height={14} /> {t.needNotifications}
+          </button>
+        )}
 
         <section className="field">
           <label className="field-label">{t.priority}</label>
@@ -195,9 +249,14 @@ export function TaskDetail({ task, lists, listId, onChange, onMove, onDelete, on
         <span className="muted small">
           {new Date(task.createdAt).toLocaleDateString()}
         </span>
+        <span className="foot-actions">
+          <button className="icon-btn" onClick={onDuplicate} title={t.duplicate} aria-label={t.duplicate}>
+            <IconCopy width={16} height={16} />
+          </button>
         <button className="btn btn-danger-ghost" onClick={onDelete}>
           <IconTrash width={16} height={16} /> {t.deleteTask}
         </button>
+        </span>
       </div>
     </aside>
   )

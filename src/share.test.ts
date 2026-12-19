@@ -10,7 +10,7 @@ const list: TodoList = {
   createdAt: 0,
   tasks: [
     {
-      id: '1', title: 'Mleko', notes: 'bez laktozy', done: false, priority: 2, due: '2026-12-24',
+      id: '1', title: 'Mleko', notes: 'bez laktozy', done: false, priority: 2, due: '2026-12-24', time: '18:00', remind: 15, repeat: 'weekly',
       tags: ['dom'], subtasks: [{ id: 's', title: '2 litry', done: true }], createdAt: 0,
     },
     { id: '2', title: 'Chleb', notes: '', done: true, priority: 0, tags: [], subtasks: [], createdAt: 0 },
@@ -26,6 +26,8 @@ describe('share', () => {
       ['Mleko', false, 2, '2026-12-24', ['dom'], 'bez laktozy'],
       ['Chleb', true, 0, undefined, [], ''],
     ])
+    expect(out.tasks[0]).toMatchObject({ time: '18:00', remind: 15, repeat: 'weekly' })
+    expect(out.tasks[1].time).toBeUndefined()
     expect(out.tasks[0].subtasks[0]).toMatchObject({ title: '2 litry', done: true })
   })
 

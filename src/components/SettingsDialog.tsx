@@ -1,9 +1,11 @@
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
+import { downloadICS } from '../ics'
+import { notificationsSupported, requestNotificationPermission } from '../reminders'
 import { useI18n } from '../ctx'
 import { ACCENTS } from '../store'
 import type { AppState, Lang, Settings, Theme } from '../types'
 import { cx } from '../util'
-import { IconDownload, IconGithub, IconUpload } from './Icons'
+import { IconBell, IconDownload, IconGithub, IconUpload } from './Icons'
 import { Modal } from './Modal'
 
 export const REPO_URL = 'https://github.com/uNNse/listo'
@@ -19,6 +21,20 @@ export function SettingsDialog({ state, onSettings, onImport, onClose }: Props) 
   const { t } = useI18n()
   const fileRef = useRef<HTMLInputElement>(null)
   const s = state.settings
+  const [perm, setPerm] = useState(notificationsSupported() ? Notification.permission : 'unsupported')
+
+  const enable = async () => {
+    const ok = await requestNotificationPermission()
+    setPerm(notificationsSupported() ? Notification.permission : 'unsupported')
+    onSettings({ notifications: ok })
+  }
+
+  const test = async () => {
+    const reg = await navigator.serviceWorker?.getRegistration()
+    const opts = { body: 'Listo', icon: `${import.meta.env.BASE_URL}pwa-192x192.png` }
+    if (reg) reg.showNotification(t.testTitle, opts)
+    else new Notification(t.testTitle, opts)
+  }
 
   const exportJson = () => {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' })
@@ -68,10 +84,30 @@ export function SettingsDialog({ state, onSettings, onImport, onClose }: Props) 
       </section>
 
       <section className="field">
+        <label className="field-label">{t.notifications}</label>
+        {perm === 'unsupported' ? (
+          <p className="muted small">{t.notificationsUnsupported}</p>
+        ) : perm === 'denied' ? (
+          <p className="warn small">{t.notificationsBlocked}</p>
+        ) : s.notifications && perm === 'granted' ? (
+          <div className="btn-row">
+            <span className="status-on"><IconBell width={16} height={16} /> {t.notificationsOn}</span>
+            <button className="btn btn-soft" onClick={test}>{t.testNotification}</button>
+            <button className="btn btn-ghost" onClick={() => onSettings({ notifications: false })}>✕</button>
+          </div>
+        ) : (
+          <button className="btn btn-primary" onClick={enable}><IconBell width={16} height={16} /> {t.enableNotifications}</button>
+        )}
+        <p className="muted small field-hint">{t.notificationsHint}</p>
+        <p className="muted small field-hint">💡 {t.icsHint}</p>
+      </section>
+
+      <section className="field">
         <label className="field-label">{t.backup}</label>
         <div className="btn-row">
           <button className="btn btn-soft" onClick={exportJson}><IconDownload width={16} height={16} /> {t.exportJson}</button>
           <button className="btn btn-soft" onClick={() => fileRef.current?.click()}><IconUpload width={16} height={16} /> {t.importJson}</button>
+          <button className="btn btn-soft" onClick={() => downloadICS(state.lists, 'listo.ics')}>📅 {t.exportIcsAll}</button>
           <input
             ref={fileRef}
             type="file"

@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { CalendarView } from './components/CalendarView'
+import { CommandPalette, type PaletteAction } from './components/CommandPalette'
 import { ImportDialog } from './components/ImportDialog'
-import { IconCalendar, IconChevron, IconFlag, IconMenu, IconMore, IconPlus, IconSearch, IconShare, IconSort, IconTrash, IconX } from './components/Icons'
+import {
+  IconBell, IconCalendar, IconCheckCircle, IconChevron, IconClock, IconFlag, IconGrid, IconInbox, IconMenu, IconMoon,
+  IconMore, IconPlus, IconRepeat, IconSearch, IconSettings, IconShare, IconSort, IconSun, IconTrash, IconX,
+} from './components/Icons'
+import { StatsCard } from './components/StatsCard'
+import { requestNotificationPermission, snoozeTask, useReminders, type NotificationAction } from './reminders'
 import { SettingsDialog } from './components/SettingsDialog'
 import { ShareDialog } from './components/ShareDialog'
 import { Sidebar } from './components/Sidebar'
@@ -10,11 +17,12 @@ import { confetti } from './confetti'
 import { I18n } from './ctx'
 import { dueInfo } from './dates'
 import { dictionaries } from './i18n'
+import { downloadICS } from './ics'
 import { parseQuickAdd } from './parse'
 import { readShareFromHash, unpackList } from './share'
-import { ACCENTS, LIST_EMOJIS, isValidState, mapList, mapTask, moveTask, newList, newTask, removeTask, toggleTask, useAppState } from './store'
+import { ACCENTS, LIST_EMOJIS, isValidState, mapList, mapTask, moveTask, newList, newTask, removeTask, toggleInState, useAppState } from './store'
 import type { Settings, SmartView, SortMode, Task, TodoList, View } from './types'
-import { addDays, cx, today } from './util'
+import { addDays, cx, today, uid } from './util'
 
 interface Toast { id: number; msg: string; undo?: boolean }
 interface Row { task: Task; list: TodoList }
@@ -51,6 +59,9 @@ export default function App() {
   const [doneOpen, setDoneOpen] = useState(true)
   const [installEvt, setInstallEvt] = useState<InstallEvent>(null)
   const [renaming, setRenaming] = useState(false)
+  const [palette, setPalette] = useState(false)
+  const [calDate, setCalDate] = useState(d)
+  const [calMonth, setCalMonth] = useState(d.slice(0, 7))
 
   const addRef = useRef<HTMLInputElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -107,7 +118,7 @@ export default function App() {
   const rows: Row[] = useMemo(() => lists.flatMap((list) => list.tasks.map((task) => ({ task, list }))), [lists])
 
   const counts = useMemo(() => {
-    const c: Record<SmartView, number> = { today: 0, upcoming: 0, all: 0, done: 0 }
+    const c: Record<SmartView, number> = { today: 0, upcoming: 0, calendar: 0, all: 0, done: 0 }
     for (const { task } of rows) {
       if (task.done) c.done++
       else {
@@ -131,18 +142,23 @@ export default function App() {
     if (view.kind === 'list') base = currentList ? currentList.tasks.map((task) => ({ task, list: currentList })) : []
     else if (view.id === 'today') base = rows.filter((r) => r.task.due && r.task.due <= d && (!r.task.done || isToday(r.task.completedAt)))
     else if (view.id === 'upcoming') base = rows.filter((r) => r.task.due && r.task.due > d)
+    else if (view.id === 'calendar') base = rows.filter((r) => r.task.due === calDate)
     else base = rows
 
     const q = query.trim().toLowerCase()
     if (q) base = base.filter((r) => r.task.title.toLowerCase().includes(q) || r.task.notes.toLowerCase().includes(q) || r.task.tags.some((x) => x.includes(q.replace(/^#/, ''))))
 
-    const sorter = view.kind === 'smart' && view.id === 'upcoming' ? sorters.due : sorters[settings.sort]
+    const byTime = (a: Row, b: Row) => (a.task.due ?? '').localeCompare(b.task.due ?? '') || (a.task.time ?? '99').localeCompare(b.task.time ?? '99')
+    const sorter =
+      view.kind === 'smart' && (view.id === 'upcoming' || view.id === 'calendar' || view.id === 'today') && settings.sort === 'manual'
+        ? byTime
+        : sorters[settings.sort]
     const act = base.filter((r) => !r.task.done)
     if (sorter) act.sort(sorter)
     const comp = base.filter((r) => r.task.done).sort((a, b) => (b.task.completedAt ?? 0) - (a.task.completedAt ?? 0))
     if (view.kind === 'smart' && view.id === 'done') return { active: [] as Row[], completed: comp }
     return { active: act, completed: comp }
-  }, [view, currentList, rows, query, settings.sort, d])
+  }, [view, currentList, rows, query, settings.sort, d, calDate])
 
   const selected = useMemo(() => rows.find((r) => r.task.id === selectedId), [rows, selectedId])
 
@@ -162,8 +178,9 @@ export default function App() {
       const row = rows.find((r) => r.task.id === id)
       if (!row) return
       const completing = !row.task.done
-      update((s) => mapTask(s, id, toggleTask))
+      update((s) => toggleInState(s, id))
       if (completing) {
+        navigator.vibrate?.(10)
         const rect = el.getBoundingClientRect()
         const remaining = row.list.tasks.filter((x) => !x.done && x.id !== id).length
         if (remaining === 0 && row.list.tasks.length > 1) confetti(rect.left + rect.width / 2, rect.top)
@@ -185,13 +202,21 @@ export default function App() {
       targetId = lists[0]?.id
       if (!due && view.id === 'today') due = d
       if (!due && view.id === 'upcoming') due = addDays(d, 1)
+      if (!due && view.id === 'calendar') due = calDate
     }
     if (!targetId) {
       const l = newList(t.untitledList)
       update((s) => ({ ...s, lists: [l, ...s.lists] }))
       targetId = l.id
     }
-    const task = newTask(parsed.title, { due, priority: parsed.priority, tags: parsed.tags })
+    const task = newTask(parsed.title, {
+      due,
+      priority: parsed.priority,
+      tags: parsed.tags,
+      time: parsed.time,
+      repeat: parsed.repeat,
+      remind: parsed.time && settings.notifications ? 0 : undefined,
+    })
     update((s) => mapList(s, targetId, (l) => ({ ...l, tasks: settings.sort === 'manual' ? [task, ...l.tasks] : [...l.tasks, task] })))
     setDraft('')
   }
@@ -241,6 +266,71 @@ export default function App() {
     showToast(t.listImported)
   }
 
+  const duplicateTask = (row: Row) => {
+    const copy = {
+      ...row.task,
+      id: uid(),
+      done: false,
+      completedAt: undefined,
+      createdAt: Date.now(),
+      subtasks: row.task.subtasks.map((x) => ({ ...x, id: uid() })),
+    }
+    update((s) =>
+      mapList(s, row.list.id, (l) => {
+        const i = l.tasks.findIndex((x) => x.id === row.task.id)
+        const tasks = [...l.tasks]
+        tasks.splice(i + 1, 0, copy)
+        return { ...l, tasks }
+      }),
+    )
+    setSelectedId(copy.id)
+  }
+
+  const enableNotifications = async () => {
+    const ok = await requestNotificationPermission()
+    setSettings({ notifications: ok })
+    if (!ok) setDialog('settings')
+  }
+
+  // ---- reminders & notification buttons -----------------------------------
+  const onNotificationAction = useCallback(
+    (action: NotificationAction, taskId: string) => {
+      const row = rows.find((r) => r.task.id === taskId)
+      if (!row) return
+      if (action === 'done') {
+        if (!row.task.done) update((s) => toggleInState(s, taskId))
+        showToast(`${t.markedDone}: ${row.task.title}`)
+      } else if (action === 'snooze') {
+        snoozeTask(row.task)
+        showToast(t.snoozed)
+      } else {
+        setView({ kind: 'list', id: row.list.id })
+        setSelectedId(taskId)
+      }
+    },
+    [rows, update, showToast, t],
+  )
+  useReminders(
+    state,
+    {
+      done: t.notifDone,
+      snooze: t.notifSnooze,
+      body: (task) => {
+        const list = lists.find((l) => l.tasks.some((x) => x.id === task.id))
+        const due = task.due ? dueInfo(task.due, t, settings.lang, task.time).label : ''
+        return [due, list && `${list.emoji} ${list.name}`].filter(Boolean).join(' · ')
+      },
+    },
+    onNotificationAction,
+  )
+
+  // Badge on the installed app icon with the number of tasks for today.
+  useEffect(() => {
+    const nav = navigator as Navigator & { setAppBadge?: (n: number) => Promise<void>; clearAppBadge?: () => Promise<void> }
+    if (counts.today > 0) nav.setAppBadge?.(counts.today).catch(() => {})
+    else nav.clearAppBadge?.().catch(() => {})
+  }, [counts.today])
+
   const install = async () => {
     if (!installEvt) return
     installEvt.prompt()
@@ -251,8 +341,13 @@ export default function App() {
   // ---- keyboard shortcuts ---------------------------------------------------
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setPalette((p) => !p)
+        return
+      }
       if (e.key === 'Escape') {
-        if (dialog || incoming) return // handled by modal
+        if (dialog || incoming || palette) return // handled by modal
         if (menu) return setMenu(null)
         if (selectedId) return setSelectedId(null)
         if (drawer) return setDrawer(false)
@@ -274,7 +369,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [dialog, incoming, menu, selectedId, drawer, searchOpen])
+  }, [dialog, incoming, menu, selectedId, drawer, searchOpen, palette])
 
   // ---- drag & drop reordering (manual sort, list view) -----------------------
   const canDrag = view.kind === 'list' && settings.sort === 'manual' && !query
@@ -295,9 +390,11 @@ export default function App() {
 
   // ---- header info ----------------------------------------------------------
   const headerTitle =
-    view.kind === 'list' ? currentList?.name ?? '' : { today: t.today, upcoming: t.upcoming, all: t.all, done: t.done }[view.id]
+    view.kind === 'list'
+      ? currentList?.name ?? ''
+      : { today: t.today, upcoming: t.upcoming, calendar: t.calendar, all: t.all, done: t.done }[view.id]
   const headerEmoji =
-    view.kind === 'list' ? currentList?.emoji : { today: '☀️', upcoming: '🗓️', all: '📥', done: '✅' }[view.id]
+    view.kind === 'list' ? currentList?.emoji : { today: '☀️', upcoming: '🗓️', calendar: '📆', all: '📥', done: '✅' }[view.id]
   const headerColor = view.kind === 'list' ? currentList?.color ?? settings.accent : settings.accent
   const scope = view.kind === 'list' ? currentList?.tasks ?? [] : active.concat(completed).map((r) => r.task)
   const doneN = scope.filter((x) => x.done).length
@@ -307,11 +404,35 @@ export default function App() {
 
   // group upcoming by date
   const groups: [string, Row[]][] = useMemo(() => {
+    if (view.kind === 'smart' && view.id === 'today') {
+      const overdue = active.filter((r) => r.task.due! < d)
+      if (!overdue.length) return [['', active]]
+      return [
+        ['overdue', overdue],
+        ['today', active.filter((r) => r.task.due! >= d)],
+      ]
+    }
     if (!(view.kind === 'smart' && view.id === 'upcoming')) return [['', active]]
     const m = new Map<string, Row[]>()
     for (const r of active) m.set(r.task.due!, [...(m.get(r.task.due!) ?? []), r])
     return [...m.entries()]
   }, [view, active])
+
+  const isDark = document.documentElement.dataset.theme === 'dark'
+  const paletteActions: PaletteAction[] = [
+    { id: 'new-task', label: t.addShort, icon: <IconPlus width={16} height={16} />, hint: 'N', run: () => setTimeout(() => addRef.current?.focus()) },
+    { id: 'new-list', label: t.newList, icon: <IconPlus width={16} height={16} />, run: createList },
+    { id: 'today', label: t.today, icon: <IconSun width={16} height={16} />, run: () => selectView({ kind: 'smart', id: 'today' }) },
+    { id: 'upcoming', label: t.upcoming, icon: <IconCalendar width={16} height={16} />, run: () => selectView({ kind: 'smart', id: 'upcoming' }) },
+    { id: 'calendar', label: t.calendar, icon: <IconGrid width={16} height={16} />, run: () => selectView({ kind: 'smart', id: 'calendar' }) },
+    { id: 'all', label: t.all, icon: <IconInbox width={16} height={16} />, run: () => selectView({ kind: 'smart', id: 'all' }) },
+    { id: 'done', label: `${t.done} · ${t.stats}`, icon: <IconCheckCircle width={16} height={16} />, run: () => selectView({ kind: 'smart', id: 'done' }) },
+    ...(currentList ? [{ id: 'share', label: `${t.share}: ${currentList.name}`, icon: <IconShare width={16} height={16} />, run: () => setDialog('share') }] : []),
+    { id: 'theme', label: t.toggleTheme, icon: isDark ? <IconSun width={16} height={16} /> : <IconMoon width={16} height={16} />, run: () => setSettings({ theme: isDark ? 'light' : 'dark' }) },
+    ...(!settings.notifications ? [{ id: 'notif', label: t.enableNotifications, icon: <IconBell width={16} height={16} />, run: enableNotifications }] : []),
+    { id: 'lang', label: settings.lang === 'pl' ? 'Switch to English' : 'Przełącz na polski', icon: '🌐', run: () => setSettings({ lang: settings.lang === 'pl' ? 'en' : 'pl' }) },
+    { id: 'settings', label: t.settings, icon: <IconSettings width={16} height={16} />, run: () => setDialog('settings') },
+  ]
 
   const showListChip = view.kind === 'smart'
   const showCompletedSection = settings.showCompleted || (view.kind === 'smart' && view.id === 'done')
@@ -325,6 +446,7 @@ export default function App() {
       draggable={canDrag && !r.task.done}
       onToggle={onToggle}
       onOpen={onOpen}
+      onDelete={deleteTask}
       onDragStart={onDragStart}
       onDragOverItem={onDragOverItem}
       onDragEnd={onDragEnd}
@@ -343,6 +465,10 @@ export default function App() {
           onNewList={createList}
           onSettings={() => {
             setDialog('settings')
+            setDrawer(false)
+          }}
+          onPalette={() => {
+            setPalette(true)
             setDrawer(false)
           }}
           installable={!!installEvt}
@@ -387,6 +513,12 @@ export default function App() {
                 )}
               </div>
               <div className="subtitle">
+                {view.kind === 'smart' && view.id === 'calendar' ? (
+                  <span className="capitalize">
+                    {new Date(calDate + 'T00:00').toLocaleDateString(settings.lang === 'pl' ? 'pl-PL' : 'en-US', { weekday: 'long', day: 'numeric', month: 'long' })}
+                    {scope.length > 0 ? ' · ' : ''}
+                  </span>
+                ) : null}
                 {view.kind === 'smart' && view.id === 'today' ? <span className="capitalize">{dateLabel}</span> : null}
                 {view.kind === 'smart' && view.id === 'today' && scope.length > 0 ? ' · ' : null}
                 {scope.length > 0 && <span>{leftN > 0 ? t.tasksLeft(leftN) : t.allDoneTitle}</span>}
@@ -459,6 +591,15 @@ export default function App() {
                         >
                           🧹 {t.clearCompleted}
                         </button>
+                        <button
+                          className="menu-item"
+                          onClick={() => {
+                            downloadICS([currentList], `${currentList.name.replace(/[^\p{L}\p{N}]+/gu, '-').toLowerCase() || 'listo'}.ics`)
+                            setMenu(null)
+                          }}
+                        >
+                          📅 {t.exportIcs}
+                        </button>
                         <div className="menu-sep" />
                         <button className="menu-item danger" onClick={() => { setMenu(null); deleteList(currentList.id) }}>
                           <IconTrash width={16} height={16} /> {t.deleteList}
@@ -504,6 +645,10 @@ export default function App() {
             </div>
           )}
 
+          {view.kind === 'smart' && view.id === 'calendar' && (
+            <CalendarView rows={rows} month={calMonth} selected={calDate} onMonth={setCalMonth} onSelect={setCalDate} />
+          )}
+
           {!(view.kind === 'smart' && view.id === 'done') && (
             <form
               className="add"
@@ -524,8 +669,14 @@ export default function App() {
               {draft && (parsed.due || parsed.priority > 0 || parsed.tags.length > 0) && (
                 <span className="add-preview">
                   {parsed.due && (
-                    <span className={cx('chip', `due-${dueInfo(parsed.due, t, settings.lang).tone}`)}>
-                      <IconCalendar width={12} height={12} /> {dueInfo(parsed.due, t, settings.lang).label}
+                    <span className={cx('chip', `due-${dueInfo(parsed.due, t, settings.lang, parsed.time).tone}`)}>
+                      {parsed.time ? <IconClock width={12} height={12} /> : <IconCalendar width={12} height={12} />}{' '}
+                      {dueInfo(parsed.due, t, settings.lang, parsed.time).label}
+                    </span>
+                  )}
+                  {parsed.repeat && (
+                    <span className="chip chip-tag">
+                      <IconRepeat width={12} height={12} /> {t[parsed.repeat]}
                     </span>
                   )}
                   {parsed.priority > 0 && (
@@ -543,12 +694,17 @@ export default function App() {
           )}
 
           <div className="scroll">
+            {view.kind === 'smart' && view.id === 'done' && !query && <StatsCard tasks={rows.map((r) => r.task)} />}
             {active.length === 0 && completed.length === 0 ? (
-              <div className="empty">
-                <div className="empty-art">{query ? '🔍' : view.kind === 'smart' && view.id === 'today' ? '🌤️' : '📝'}</div>
-                <h3>{query ? t.emptySearch : t.noTasksTitle}</h3>
-                {!query && <p className="muted">{t.noTasksBody}</p>}
-              </div>
+              view.kind === 'smart' && view.id === 'calendar' ? (
+                <p className="muted cal-empty">{t.nothingThisDay}</p>
+              ) : (
+                <div className="empty">
+                  <div className="empty-art">{query ? '🔍' : view.kind === 'smart' && view.id === 'today' ? '🌤️' : '📝'}</div>
+                  <h3>{query ? t.emptySearch : t.noTasksTitle}</h3>
+                  {!query && <p className="muted">{t.noTasksBody}</p>}
+                </div>
+              )
             ) : active.length === 0 && !(view.kind === 'smart' && view.id === 'done') ? (
               <div className="empty empty-done">
                 <div className="empty-art">🎉</div>
@@ -559,7 +715,10 @@ export default function App() {
 
             {groups.map(([date, items]) => (
               <section key={date || 'main'} className="group">
-                {date && (
+                {(date === 'overdue' || date === 'today') && (
+                  <h4 className={cx('group-title', date === 'overdue' && 'is-overdue')}>{date === 'overdue' ? t.overdue : t.today}</h4>
+                )}
+                {date && date !== 'overdue' && date !== 'today' && (
                   <h4 className="group-title">
                     {dueInfo(date, t, settings.lang).label}
                     <span className="muted"> · {new Date(date + 'T00:00').toLocaleDateString(settings.lang === 'pl' ? 'pl-PL' : 'en-US', { day: 'numeric', month: 'short' })}</span>
@@ -599,7 +758,10 @@ export default function App() {
                 })
               }
               onDelete={() => deleteTask(selected.task.id)}
+              onDuplicate={() => duplicateTask(selected)}
               onClose={() => setSelectedId(null)}
+              notificationsOn={settings.notifications}
+              onEnableNotifications={enableNotifications}
             />
           </>
         )}
@@ -618,6 +780,19 @@ export default function App() {
         {dialog === 'share' && currentList && <ShareDialog list={currentList} onClose={() => setDialog(null)} />}
         {dialog === 'settings' && (
           <SettingsDialog state={state} onSettings={setSettings} onImport={importBackup} onClose={() => setDialog(null)} />
+        )}
+        {palette && (
+          <CommandPalette
+            actions={paletteActions}
+            lists={lists}
+            rows={rows}
+            onList={(id) => selectView({ kind: 'list', id })}
+            onTask={(listId, taskId) => {
+              selectView({ kind: 'list', id: listId })
+              setSelectedId(taskId)
+            }}
+            onClose={() => setPalette(false)}
+          />
         )}
         {incoming && <ImportDialog list={incoming.list} onAdd={acceptIncoming} onClose={() => setIncoming(null)} />}
       </div>

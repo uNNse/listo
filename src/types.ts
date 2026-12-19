@@ -1,5 +1,7 @@
 export type Priority = 0 | 1 | 2 | 3 // none, low, medium, high
 
+export type Repeat = 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'yearly'
+
 export interface Subtask {
   id: string
   title: string
@@ -14,6 +16,11 @@ export interface Task {
   priority: Priority
   /** ISO date YYYY-MM-DD */
   due?: string
+  /** Local time HH:MM (only meaningful with `due`) */
+  time?: string
+  /** Minutes before the due moment to remind; undefined = no reminder */
+  remind?: number
+  repeat?: Repeat
   tags: string[]
   subtasks: Subtask[]
   createdAt: number
@@ -39,6 +46,7 @@ export interface Settings {
   lang: Lang
   sort: SortMode
   showCompleted: boolean
+  notifications: boolean
 }
 
 export interface AppState {
@@ -47,6 +55,6 @@ export interface AppState {
   settings: Settings
 }
 
-export type SmartView = 'today' | 'upcoming' | 'all' | 'done'
+export type SmartView = 'today' | 'upcoming' | 'calendar' | 'all' | 'done'
 
 export type View = { kind: 'smart'; id: SmartView } | { kind: 'list'; id: string }

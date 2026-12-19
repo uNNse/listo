@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { useI18n } from '../ctx'
 import type { SmartView, TodoList, View } from '../types'
 import { cx } from '../util'
-import { IconCalendar, IconCheckCircle, IconInbox, IconPlus, IconSettings, IconSun } from './Icons'
+import { IconCalendar, IconCheckCircle, IconGrid, IconInbox, IconSearch, IconPlus, IconSettings, IconSun } from './Icons'
 
 interface Props {
   lists: TodoList[]
@@ -11,15 +11,17 @@ interface Props {
   onSelect: (v: View) => void
   onNewList: () => void
   onSettings: () => void
+  onPalette: () => void
   installable: boolean
   onInstall: () => void
 }
 
-export function Sidebar({ lists, view, counts, onSelect, onNewList, onSettings, installable, onInstall }: Props) {
+export function Sidebar({ lists, view, counts, onSelect, onNewList, onSettings, onPalette, installable, onInstall }: Props) {
   const { t } = useI18n()
   const smart: [SmartView, string, ReactNode][] = [
     ['today', t.today, <IconSun key="i" />],
     ['upcoming', t.upcoming, <IconCalendar key="i" />],
+    ['calendar', t.calendar, <IconGrid key="i" />],
     ['all', t.all, <IconInbox key="i" />],
     ['done', t.done, <IconCheckCircle key="i" />],
   ]
@@ -41,7 +43,7 @@ export function Sidebar({ lists, view, counts, onSelect, onNewList, onSettings, 
             >
               <span className="nav-icon">{icon}</span>
               <span className="nav-label">{label}</span>
-              {counts[id] > 0 && id !== 'done' && <span className="nav-count">{counts[id]}</span>}
+              {counts[id] > 0 && id !== 'done' && id !== 'calendar' && <span className="nav-count">{counts[id]}</span>}
             </button>
           </li>
         ))}
@@ -82,6 +84,11 @@ export function Sidebar({ lists, view, counts, onSelect, onNewList, onSettings, 
             ⬇ {t.install}
           </button>
         )}
+        <button className="nav-item" onClick={onPalette}>
+          <span className="nav-icon"><IconSearch /></span>
+          <span className="nav-label">{t.search}</span>
+          <kbd className="kbd hide-touch">Ctrl K</kbd>
+        </button>
         <button className="nav-item" onClick={onSettings}>
           <span className="nav-icon"><IconSettings /></span>
           <span className="nav-label">{t.settings}</span>
