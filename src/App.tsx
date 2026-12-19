@@ -534,7 +534,7 @@ export default function App() {
 
             <div className="head-actions">
               <button
-                className={cx('icon-btn', searchOpen && 'is-on')}
+                className={cx('icon-btn search-btn', searchOpen && 'is-on')}
                 onClick={() => {
                   setSearchOpen(!searchOpen)
                   if (searchOpen) setQuery('')

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { downloadICS } from '../ics'
-import { openExternal, tauri } from '../platform'
+import { isTauri, openExternal, tauri } from '../platform'
 import { notificationPermission, requestNotificationPermission } from '../reminders'
 import { useI18n } from '../ctx'
 import { ACCENTS } from '../store'
@@ -159,6 +159,11 @@ export function SettingsDialog({ state, onSettings, onImport, onImportLink, onCl
         >
           <IconGithub width={16} height={16} /> {t.github}
         </a>
+        {!isTauri() && (
+          <button className="btn btn-ghost" onClick={() => openExternal(`${REPO_URL}/releases`)}>
+            <IconDownload width={16} height={16} /> {t.desktopApp} (Windows · macOS · Linux)
+          </button>
+        )}
         <span className="muted small">v{__APP_VERSION__} · <span className="badge-wip">WIP</span></span>
       </div>
     </Modal>

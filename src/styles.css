@@ -1600,8 +1600,9 @@ button.title-emoji:hover {
     font-size: 13px;
   }
 
-  .hide-sm {
-    display: none;
+  .hide-sm,
+  .search-btn {
+    display: none !important;
   }
 
   .head-actions {
