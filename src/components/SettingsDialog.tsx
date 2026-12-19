@@ -1,0 +1,99 @@
+import { useRef } from 'react'
+import { useI18n } from '../ctx'
+import { ACCENTS } from '../store'
+import type { AppState, Lang, Settings, Theme } from '../types'
+import { cx } from '../util'
+import { IconDownload, IconGithub, IconUpload } from './Icons'
+import { Modal } from './Modal'
+
+export const REPO_URL = 'https://github.com/uNNse/listo'
+
+interface Props {
+  state: AppState
+  onSettings: (patch: Partial<Settings>) => void
+  onImport: (file: File) => void
+  onClose: () => void
+}
+
+export function SettingsDialog({ state, onSettings, onImport, onClose }: Props) {
+  const { t } = useI18n()
+  const fileRef = useRef<HTMLInputElement>(null)
+  const s = state.settings
+
+  const exportJson = () => {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `listo-backup-${new Date().toISOString().slice(0, 10)}.json`
+    a.click()
+    URL.revokeObjectURL(a.href)
+  }
+
+  const themes: [Theme, string][] = [['system', t.themeSystem], ['light', t.themeLight], ['dark', t.themeDark]]
+  const langs: [Lang, string][] = [['pl', 'Polski'], ['en', 'English']]
+
+  return (
+    <Modal title={t.settings} onClose={onClose}>
+      <section className="field">
+        <label className="field-label">{t.theme}</label>
+        <div className="segmented">
+          {themes.map(([v, label]) => (
+            <button key={v} className={cx('seg', s.theme === v && 'is-on')} onClick={() => onSettings({ theme: v })}>{label}</button>
+          ))}
+        </div>
+      </section>
+
+      <section className="field">
+        <label className="field-label">{t.accent}</label>
+        <div className="swatches">
+          {ACCENTS.map((c) => (
+            <button
+              key={c}
+              className={cx('swatch', s.accent === c && 'is-on')}
+              style={{ background: c }}
+              aria-label={c}
+              onClick={() => onSettings({ accent: c })}
+            />
+          ))}
+        </div>
+      </section>
+
+      <section className="field">
+        <label className="field-label">{t.language}</label>
+        <div className="segmented">
+          {langs.map(([v, label]) => (
+            <button key={v} className={cx('seg', s.lang === v && 'is-on')} onClick={() => onSettings({ lang: v })}>{label}</button>
+          ))}
+        </div>
+      </section>
+
+      <section className="field">
+        <label className="field-label">{t.backup}</label>
+        <div className="btn-row">
+          <button className="btn btn-soft" onClick={exportJson}><IconDownload width={16} height={16} /> {t.exportJson}</button>
+          <button className="btn btn-soft" onClick={() => fileRef.current?.click()}><IconUpload width={16} height={16} /> {t.importJson}</button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json,.json"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0]
+              if (f) onImport(f)
+              e.target.value = ''
+            }}
+          />
+        </div>
+      </section>
+
+      <div className="about">
+        <p className="muted small">{t.about}</p>
+        <p className="muted small">{t.shortcuts}</p>
+        <a className="btn btn-ghost" href={REPO_URL} target="_blank" rel="noreferrer">
+          <IconGithub width={16} height={16} /> {t.github}
+        </a>
+        <span className="muted small">v{__APP_VERSION__} · <span className="badge-wip">WIP</span></span>
+      </div>
+    </Modal>
+  )
+}
