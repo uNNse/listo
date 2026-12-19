@@ -121,6 +121,8 @@ const en = {
   duplicate: 'Duplicate',
   install: 'Install app',
   exportIcs: 'Add to calendar (.ics)',
+  importLink: 'Import a shared link',
+  importLinkPlaceholder: 'Paste a Listo share link…',
   exportIcsAll: 'Export all to calendar (.ics)',
   icsHint: 'Import the .ics file into Google Calendar, Apple Calendar or Outlook for reminders on all your devices.',
   tasksLeft: (n: number) => (n === 1 ? '1 task left' : `${n} tasks left`),
@@ -253,6 +255,8 @@ const pl: Dict = {
   duplicate: 'Duplikuj',
   install: 'Zainstaluj aplikację',
   exportIcs: 'Dodaj do kalendarza (.ics)',
+  importLink: 'Importuj udostępniony link',
+  importLinkPlaceholder: 'Wklej link do listy Listo…',
   exportIcsAll: 'Eksportuj wszystko do kalendarza (.ics)',
   icsHint: 'Zaimportuj plik .ics do Kalendarza Google, Apple lub Outlooka, aby dostawać przypomnienia na wszystkich urządzeniach.',
   tasksLeft: (n: number) => {

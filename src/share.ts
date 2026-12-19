@@ -1,5 +1,6 @@
 import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from 'lz-string'
 import type { Priority, Repeat, Task, TodoList } from './types'
+import { shareBase } from './platform'
 import { uid } from './util'
 
 /**
@@ -70,8 +71,7 @@ export function unpackList(payload: string): TodoList | null {
 }
 
 export function shareUrl(list: TodoList): string {
-  const { origin, pathname } = window.location
-  return `${origin}${pathname}#${SHARE_PARAM}${packList(list)}`
+  return `${shareBase()}#${SHARE_PARAM}${packList(list)}`
 }
 
 export function readShareFromHash(hash: string): string | null {

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { isTauri, tauri } from './platform'
 import type { AppState, Task } from './types'
 
 /**
@@ -70,9 +71,18 @@ export function dueReminders(
   })
 }
 
-export const notificationsSupported = () => typeof window !== 'undefined' && 'Notification' in window
+export const notificationsSupported = () => isTauri() || (typeof window !== 'undefined' && 'Notification' in window)
+
+/** Current permission, also for the desktop app (where it is resolved asynchronously). */
+export async function notificationPermission(): Promise<NotificationPermission | 'unsupported'> {
+  const native = tauri()?.notification
+  if (native) return (await native.isPermissionGranted()) ? 'granted' : 'default'
+  return 'Notification' in window ? Notification.permission : 'unsupported'
+}
 
 export async function requestNotificationPermission(): Promise<boolean> {
+  const native = tauri()?.notification
+  if (native) return (await native.isPermissionGranted()) || (await native.requestPermission()) === 'granted'
   if (!notificationsSupported()) return false
   if (Notification.permission === 'granted') return true
   if (Notification.permission === 'denied') return false
@@ -95,6 +105,8 @@ interface Labels {
 }
 
 async function show(task: Task, labels: Labels) {
+  const native = tauri()?.notification
+  if (native) return native.sendNotification({ title: task.title, body: labels.body(task) })
   const icon = `${import.meta.env.BASE_URL}pwa-192x192.png`
   const options: NotificationOptions & { actions?: { action: string; title: string }[] } = {
     body: labels.body(task),
@@ -138,8 +150,10 @@ export function useReminders(
 
   useEffect(() => {
     if (!enabled || !notificationsSupported()) return
+    let granted = false
+    notificationPermission().then((p) => (granted = p === 'granted'))
     const tick = () => {
-      if (Notification.permission !== 'granted') return
+      if (!granted && !('Notification' in window && Notification.permission === 'granted')) return
       const tasks = stateRef.current.lists.flatMap((l) => l.tasks)
       const fired = readMap(FIRED_KEY)
       const snoozed = readMap(SNOOZE_KEY)

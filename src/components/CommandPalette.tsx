@@ -17,6 +17,7 @@ interface Props {
   lists: TodoList[]
   rows: { task: Task; list: TodoList }[]
   onList: (id: string) => void
+  onImportLink: (link: string) => void
   onTask: (listId: string, taskId: string) => void
   onClose: () => void
 }
@@ -25,7 +26,7 @@ type Item = { key: string; group: string; label: string; icon: ReactNode; hint?:
 
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
 
-export function CommandPalette({ actions, lists, rows, onList, onTask, onClose }: Props) {
+export function CommandPalette({ actions, lists, rows, onList, onImportLink, onTask, onClose }: Props) {
   const { t } = useI18n()
   const [q, setQ] = useState('')
   const [active, setActive] = useState(0)
@@ -35,6 +36,10 @@ export function CommandPalette({ actions, lists, rows, onList, onTask, onClose }
     const nq = norm(q.trim())
     const match = (s: string) => !nq || norm(s).includes(nq)
     const out: Item[] = []
+    if (q.includes('#share=')) {
+      out.push({ key: 'import', group: t.paletteActions, label: t.importLink, icon: '🔗', run: () => onImportLink(q.trim()) })
+      return out
+    }
     for (const a of actions) if (match(a.label)) out.push({ key: `a:${a.id}`, group: t.paletteActions, ...a })
     for (const l of lists)
       if (match(l.name)) out.push({ key: `l:${l.id}`, group: t.paletteLists, label: l.name, icon: l.emoji, run: () => onList(l.id) })
@@ -54,7 +59,7 @@ export function CommandPalette({ actions, lists, rows, onList, onTask, onClose }
         })
     }
     return out
-  }, [q, actions, lists, rows, onList, onTask, t])
+  }, [q, actions, lists, rows, onList, onTask, onImportLink, t])
 
   useEffect(() => setActive(0), [q])
   useEffect(() => {

@@ -2166,3 +2166,8 @@ kbd,
 .group-title.is-overdue {
   color: var(--red);
 }
+
+.link-import {
+  display: flex;
+  gap: 8px;
+}

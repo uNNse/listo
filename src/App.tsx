@@ -257,6 +257,13 @@ export default function App() {
     }
   }
 
+  const importLink = (link: string) => {
+    const payload = readShareFromHash(link.slice(link.indexOf('#')))
+    if (payload === null) return
+    setDialog(null)
+    setIncoming({ list: unpackList(payload) })
+  }
+
   const acceptIncoming = () => {
     const l = incoming?.list
     if (!l) return
@@ -779,13 +786,14 @@ export default function App() {
 
         {dialog === 'share' && currentList && <ShareDialog list={currentList} onClose={() => setDialog(null)} />}
         {dialog === 'settings' && (
-          <SettingsDialog state={state} onSettings={setSettings} onImport={importBackup} onClose={() => setDialog(null)} />
+          <SettingsDialog state={state} onSettings={setSettings} onImport={importBackup} onImportLink={importLink} onClose={() => setDialog(null)} />
         )}
         {palette && (
           <CommandPalette
             actions={paletteActions}
             lists={lists}
             rows={rows}
+            onImportLink={importLink}
             onList={(id) => selectView({ kind: 'list', id })}
             onTask={(listId, taskId) => {
               selectView({ kind: 'list', id: listId })
